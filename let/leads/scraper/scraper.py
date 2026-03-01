@@ -1,10 +1,13 @@
+import logging
 import re
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 import requests
 from bs4 import BeautifulSoup
 
 from .validators import SSRFValidationError, validate_url
+
+logger = logging.getLogger('leads.scraper')
 
 MAX_RESPONSE_SIZE = 5 * 1024 * 1024  # 5 MB
 
@@ -56,11 +59,14 @@ def _detect_tech_from_scripts(soup: BeautifulSoup) -> list[str]:
 
 
 def scrape_url(url: str) -> dict:
+    logger.info('Validating URL: %s', url)
     try:
         validated_url = validate_url(url)
     except SSRFValidationError as exc:
+        logger.warning('SSRF validation rejected url=%s reason=%s', url, exc)
         raise ScraperError(str(exc)) from exc
 
+    logger.info('Fetching url=%s', validated_url)
     try:
         response = requests.get(
             validated_url,
@@ -71,12 +77,20 @@ def scrape_url(url: str) -> dict:
         response.raise_for_status()
 
         content = b''
+        truncated = False
         for chunk in response.iter_content(chunk_size=8192):
             content += chunk
             if len(content) > MAX_RESPONSE_SIZE:
+                truncated = True
                 break
 
+        if truncated:
+            logger.warning('Response truncated at 5 MB for url=%s', validated_url)
+        else:
+            logger.info('Fetched %d bytes from url=%s status=%s', len(content), validated_url, response.status_code)
+
     except requests.RequestException as exc:
+        logger.error('Fetch failed url=%s error=%s', validated_url, exc)
         raise ScraperError(f'Failed to fetch URL: {exc}') from exc
 
     soup = BeautifulSoup(content, 'lxml')
@@ -146,6 +160,16 @@ def scrape_url(url: str) -> dict:
         tech_stack.add(generator.get('content', '').strip())
     tech_stack.update(_detect_tech_from_scripts(soup))
     tech_stack.discard('')
+
+    logger.info(
+        'Parse complete url=%s company=%r emails=%d phones=%d socials=%s tech=%s',
+        validated_url,
+        company_name,
+        len(emails),
+        len(phones),
+        list(social_links.keys()),
+        list(tech_stack),
+    )
 
     return {
         'url': url,

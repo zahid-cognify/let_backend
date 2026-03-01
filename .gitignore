@@ -1,1 +1,33 @@
-/venv
+# Virtual environment
+venv/
+.venv/
+
+# Environment variables — never commit the real .env
+.env
+.env.*
+!.env.example
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Django generated files
+staticfiles/
+db.sqlite3
+
+# Logs
+logs/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# SSH / AWS keys — safety net
+*.pem
+*.key
+
+# Editor
+.vscode/
+.idea/
